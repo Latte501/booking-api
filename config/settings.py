@@ -6,6 +6,7 @@ Booking API 設定檔。
 本機從 .env 讀；上 GCP 後由 Cloud Run 的環境變數 / Secret Manager 提供。
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -35,6 +36,7 @@ INSTALLED_APPS = [
     # 第三方套件
     "rest_framework",
     "drf_spectacular",
+    "rest_framework_simplejwt.token_blacklist",  # 登出時把 refresh token 加入黑名單
     # 本專案
     "bookings",
 ]
@@ -95,11 +97,14 @@ LOGIN_REDIRECT_URL = "/api/docs/"
 
 # ---------- Django REST Framework ----------
 REST_FRAMEWORK = {
-    # 預設：沒登入只能讀，登入後才能寫（Day 2 會改成 JWT 並細分權限）
+    # 預設：沒登入只能讀，登入後才能寫（下一段會再細分權限）
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticatedOrReadOnly",
     ],
+    # 順序很重要：DRF 用「第一個」決定 401 的 WWW-Authenticate header
+    # JWT 放第一個 → 沒登入回 401；Session 留著給 browsable API 和 admin 用
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     # 列表一次最多回傳 20 筆，避免一次撈出整張表
@@ -114,4 +119,20 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "預約服務 API：服務項目與預約單管理",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    # 重新整理 Swagger 頁面後，Authorize 填過的 token 不會消失
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
+}
+
+# ---------- JWT（djangorestframework-simplejwt）----------
+SIMPLE_JWT = {
+    # access token 每個請求都送，被偷機會高 → 壽命短
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+    # refresh token 只在換發時送 → 可以活久一點
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    # 每次換發都給新的 refresh token，舊的加入黑名單（被偷的舊 token 會失效）
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    # 每次換發時更新 last_login，方便稽核
+    "UPDATE_LAST_LOGIN": True,
+    "AUTH_HEADER_TYPES": ("Bearer",),
 }
