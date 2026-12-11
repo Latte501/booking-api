@@ -1,0 +1,44 @@
+# 本機開發環境：Django + PostgreSQL + Redis
+# 啟動：docker compose up --build
+services:
+  web:
+    build: .
+    # 開發時改用 runserver：改程式碼會自動重新載入
+    # （Dockerfile 的 CMD 是正式環境用的 gunicorn）
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+    env_file: .env
+    volumes:
+      - .:/app            # 把本機程式碼掛進 container，改了立刻生效
+    ports:
+      - "8001:8000"       # 本機 8001 → container 8000（你的 8000 已被別的專案佔用）
+    depends_on:
+      db:
+        condition: service_healthy   # 等資料庫真的可以連線才啟動 Django
+      redis:
+        condition: service_started
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data   # container 刪掉，資料還在
+    ports:
+      - "55432:5432"      # 用 55432，避免跟你本機的 PostgreSQL 衝突
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+
+volumes:
+  postgres_data:

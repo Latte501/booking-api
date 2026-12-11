@@ -1,0 +1,26 @@
+# 機密：絕對不能進 Git
+.env
+*.pem
+*-key.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Django
+staticfiles/
+media/
+db.sqlite3
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Claude Code 本機設定
+.claude/
