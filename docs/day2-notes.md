@@ -94,3 +94,92 @@ DRF 會以 `DEFAULT_AUTHENTICATION_CLASSES` 裡**排第一個**的認證方式�
 5. Token 被偷了怎麼辦？SECRET_KEY 外洩會怎樣？
 6. 為什麼用 JWT 不需要 CSRF 保護？
 7. 為什麼改用 JWT 之後，沒登入會從 403 變成 401？
+
+---
+
+## 2. 自訂權限（Permissions）
+
+### 2.1 認證 vs 授權
+
+| | 認證（Authentication） | 授權（Authorization） |
+|---|---|---|
+| 回答的問題 | **你是誰？** | **你可以做什麼？** |
+| DRF 元件 | `JWTAuthentication`、`SessionAuthentication` | `permission_classes` |
+| 失敗時 | 401 | 403 |
+| 比喻 | 進大樓刷員工證 | 員工證能不能開這間會議室 |
+
+### 2.2 DRF 權限的兩層檢查
+
+```python
+class MyPermission(BasePermission):
+    def has_permission(self, request, view):
+        # 第 1 層：「能不能使用這個 API？」
+        # 每個請求都會檢查，還不知道是哪一筆資料
+        ...
+
+    def has_object_permission(self, request, view, obj):
+        # 第 2 層：「能不能操作這一筆資料？」
+        # 只有在 view 呼叫 get_object() 時才會檢查
+        ...
+```
+
+| | `has_permission` | `has_object_permission` |
+|---|---|---|
+| 檢查時機 | 每個請求一進來 | 呼叫 `get_object()` 時 |
+| 會被呼叫的 action | 全部 | **只有** retrieve、update、partial_update、destroy |
+| 拿得到資料嗎 | 拿不到 | 拿得到 `obj` |
+| 典型用途 | 「只有管理員能新增」 | 「只有本人能修改自己的預約」 |
+
+### 2.3 ⚠️ 最常見的權限漏洞（面試必考）
+
+**`has_object_permission` 不會在 list（列表）時被呼叫。**
+
+```python
+class BookingViewSet(ModelViewSet):
+    queryset = Booking.objects.all()           # ❌ 撈出所有人的預約
+    permission_classes = [IsOwner]             # 只擋得住 /bookings/5/
+```
+
+結果：`GET /bookings/5/`（別人的）→ 403，**但 `GET /bookings/` 會列出所有人的預約**。
+
+**正確做法：兩層都要做**
+1. **`get_queryset` 過濾**：列表只回自己的資料（主要防線）
+2. **`has_object_permission`**：單筆操作再檢查一次（縱深防禦）
+
+> **縱深防禦（Defense in Depth）**：不依賴單一防線。就算有人改了 `get_queryset`，物件權限還是會擋住。
+
+### 2.4 本專案的權限設計
+
+| 資源 | 動作 | 未登入 | 一般使用者 | 管理員（is_staff） |
+|---|---|---|---|---|
+| 服務項目 | 查看 | ✅（只看上架的） | ✅（只看上架的） | ✅（含已下架） |
+| 服務項目 | 新增／修改／刪除 | ❌ 401 | ❌ 403 | ✅ |
+| 預約單 | 查看列表 | ❌ 401 | ✅ 只有自己的 | ✅ 所有人的 |
+| 預約單 | 查看／修改單筆 | ❌ 401 | ✅ 自己的；別人的 404 | ✅ |
+
+### 2.5 為什麼別人的預約回 404 而不是 403？
+
+- 回 **403**：等於告訴攻擊者「這個 id 存在，只是你不能看」
+- 回 **404**：攻擊者無法分辨「不存在」還是「沒權限」，就沒辦法列舉出系統裡有哪些 id
+
+這種漏洞叫 **BOLA（Broken Object Level Authorization）**，是 [OWASP API Security Top 10](https://owasp.org/API-Security/) 的**第一名**。
+
+### 2.6 `permission_classes` 是 AND
+
+```python
+permission_classes = [IsAuthenticated, IsOwnerOrStaff]  # 兩個都要通過
+```
+DRF 3.9 之後也可以用 `|`（OR）、`&`（AND）、`~`（NOT）組合：
+```python
+permission_classes = [IsAdminUser | ReadOnly]
+```
+
+---
+
+## 面試自我檢測（權限）
+
+1. 認證和授權差在哪？各自失敗時回什麼狀態碼？
+2. `has_permission` 和 `has_object_permission` 差在哪？
+3. 只寫了 `has_object_permission` 檢查擁有者，會有什麼漏洞？怎麼修？
+4. 什麼是 BOLA？為什麼別人的資源要回 404？
+5. 什麼是縱深防禦？在這個專案裡怎麼做的？

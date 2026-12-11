@@ -34,18 +34,19 @@ docker compose exec web python manage.py createsuperuser  # 建立後台帳號
 
 ## API
 
-| 方法 | 路徑 | 權限 | 說明 |
-|---|---|---|---|
-| GET | `/api/services/` | 所有人 | 服務項目列表（分頁） |
-| POST | `/api/services/` | 登入 | 新增服務 |
-| GET | `/api/bookings/` | 登入 | 自己的預約列表 |
-| POST | `/api/bookings/` | 登入 | 建立預約（時間須在未來、服務須上架） |
-| GET/PATCH/DELETE | `/api/bookings/{id}/` | 登入且為本人 | 查詢／修改／取消 |
+| 方法 | 路徑 | 未登入 | 一般使用者 | 管理員（is_staff） |
+|---|---|---|---|---|
+| GET | `/api/services/` | 上架中的服務 | 上架中的服務 | 全部（含下架） |
+| POST/PUT/PATCH/DELETE | `/api/services/…` | 401 | 403 | ✅ |
+| GET | `/api/bookings/` | 401 | 只有自己的 | 全部 |
+| POST | `/api/bookings/` | 401 | ✅（時間須在未來、服務須上架） | ✅ |
+| GET/PATCH/DELETE | `/api/bookings/{id}/` | 401 | 自己的；別人的回 404 | ✅ |
 
 ## 設計決定
 - **JWT 認證**：access 短效（15 分鐘）降低被盜風險；refresh 輪替＋黑名單實現登出。JWT 排在認證清單第一位，未登入回 401（附 `WWW-Authenticate: Bearer`）
 - **設定與機密走環境變數**（12-Factor），`.env` 不進版控
-- **只能存取自己的預約**：在 `get_queryset` 層過濾，別人的預約回 404，不洩漏是否存在
+- **權限採縱深防禦**：`get_queryset` 依身分過濾（list 不會呼叫物件權限，這是主要防線），再以 `IsOwnerOrStaff.has_object_permission` 二次檢查；別人的預約回 404 而非 403，避免洩漏 id 是否存在（防 BOLA）
+- **自訂權限 `IsAdminOrReadOnly`**：服務項目所有人可讀、只有管理員可寫
 - **預約人由伺服器決定**：`customer`、`status` 為唯讀，前端無法冒用他人或自行改狀態
 - **避免 N+1**：`select_related("service", "customer")`
 - **金額使用 DecimalField**，服務以 `is_active` 下架而非刪除（`on_delete=PROTECT`）

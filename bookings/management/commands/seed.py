@@ -56,6 +56,12 @@ class Command(BaseCommand):
                 user.save()
             users.append(user)
 
+        # 假的管理員帳號（is_staff），用來測試管理員權限；不是 superuser，進不了全部後台
+        staff, created = User.objects.get_or_create(username="staff_demo", defaults={"is_staff": True})
+        if created:
+            staff.set_password("demo-pass-123")  # 僅供本機練習的假帳號
+            staff.save()
+
         now = timezone.now()
         Booking.objects.bulk_create(
             Booking(
@@ -69,5 +75,5 @@ class Command(BaseCommand):
         )
 
         self.stdout.write(self.style.SUCCESS(
-            f"完成：{len(services)} 個服務、{len(users)} 位使用者、{options['bookings']} 筆預約"
+            f"完成：{len(services)} 個服務、{len(users)} 位使用者＋1 位管理員（staff_demo）、{options['bookings']} 筆預約"
         ))
