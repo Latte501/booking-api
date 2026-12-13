@@ -62,6 +62,12 @@ class Booking(TimeStampedModel):
 
     class Meta:
         ordering = ["-scheduled_at"]
+        indexes = [
+            models.Index(
+                fields=["customer", "scheduled_at"],
+                name="booking_customer_sched_idx",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.customer} - {self.service} @ {self.scheduled_at:%Y-%m-%d %H:%M}"
