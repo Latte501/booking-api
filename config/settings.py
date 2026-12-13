@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "rest_framework_simplejwt.token_blacklist",  # 登出時把 refresh token 加入黑名單
+    "django_filters",
     # 本專案
     "bookings",
 ]

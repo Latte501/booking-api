@@ -3,6 +3,8 @@ from rest_framework import permissions, viewsets
 from .models import Booking, ServiceItem
 from .permissions import IsAdminOrReadOnly, IsOwnerOrStaff
 from .serializers import BookingSerializer, ServiceItemSerializer
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
 
 
 class ServiceItemViewSet(viewsets.ModelViewSet):
@@ -24,6 +26,10 @@ class BookingViewSet(viewsets.ModelViewSet):
     serializer_class = BookingSerializer
     # 兩個都要通過（AND）：先確認有登入，再確認是本人或管理員
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrStaff]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ["status", "customer", "service"]  # 精確篩選
+    search_fields = ["service__name", "note"]  # 關鍵字搜尋
+    ordering_fields = ["scheduled_at", "created_at"]  # 排序
 
     def get_queryset(self):
         # 第一道防線：從 queryset 層就過濾。
