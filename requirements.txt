@@ -12,5 +12,7 @@ pytest>=8,<9
 pytest-django>=4.9,<5
 factory_boy>=3.3,<4
 pytest-cov>=6,<8
+# 靜態檔（Day 5）：Cloud Run 上沒有 Nginx，改由 Django middleware 送 CSS/JS
+whitenoise>=6.8,<7
 # 快取（Day 4）
 django-redis>=5.4,<6

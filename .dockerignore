@@ -9,3 +9,4 @@ __pycache__
 htmlcov
 docs
 fastapi-demo
+staticfiles

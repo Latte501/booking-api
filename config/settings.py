@@ -17,6 +17,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env(
     DEBUG=(bool, False),
     ALLOWED_HOSTS=(list, []),
+    CSRF_TRUSTED_ORIGINS=(list, []),
 )
 # 有 .env 才讀（在 Docker / 雲端上，變數會直接注入，不一定有這個檔案）
 environ.Env.read_env(BASE_DIR / ".env")
@@ -25,6 +26,21 @@ environ.Env.read_env(BASE_DIR / ".env")
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+
+# ---------- 部署在代理後面（Cloud Run）的 HTTPS 設定 ----------
+# admin 用 session cookie 登入，需要 CSRF。Django 4+ 會比對 Origin header，
+# 協定（https）也要對上，所以正式網址要列在這裡。例：https://booking-api-xxx.run.app
+CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
+
+# Cloud Run 的 Google 前端已經把 HTTPS 解開，送進來的是 http，
+# 但會加上 X-Forwarded-Proto: https。告訴 Django 相信這個 header，
+# request.is_secure() 才會是 True。
+# 注意：只有前面「一定」有代理會覆蓋這個 header 時才能這樣設，否則可被偽造。
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# 正式環境 cookie 只走 HTTPS；本機開發是 http，DEBUG=True 時關掉才登入得了 admin
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -46,6 +62,9 @@ MIDDLEWARE = [
     # 放第一個：最早開始計時、最晚結束，量到的是整個請求的時間
     "config.logging.RequestLogMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # 緊接在 SecurityMiddleware 後面：靜態檔請求在這裡就直接回應，
+    # 不用再經過 session、auth 等後面的 middleware（官方建議的位置）
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -93,6 +112,14 @@ USE_TZ = True  # 資料庫一律存 UTC，顯示時才轉成台北時間
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# WhiteNoise：Cloud Run 上沒有 Nginx，靜態檔由 Django 自己送
+# CompressedManifest = 預先壓縮（gzip/brotli）+ 檔名加 hash（app.3f2a1b.css），
+# 內容一改檔名就變，所以可以放心叫瀏覽器長期快取
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # 登入後導向 Swagger（Django 預設是不存在的 /accounts/profile/）
@@ -116,12 +143,24 @@ LOGGING = {
 
 # ---------- 快取（Redis）----------
 # 位址從環境變數讀：容器內是 redis://redis:6379/0，上雲端換成 Memorystore 的位址
-CACHES = {
-    "default": {
-        "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": env("REDIS_URL"),
+# Day 5 決策：GCP 練習環境先不開 Memorystore（約每月 35 美元起，還要接 VPC）。
+# 沒設 REDIS_URL 時退回 LocMemCache（存在各自 process 的記憶體）。
+# ⚠️ LocMemCache 不跨 instance / worker 共用：快取失效、限流計數都會各算各的，
+#    所以部署時要搭配 --max-instances=1 和 gunicorn 單一 worker（見 Dockerfile）。
+REDIS_URL = env("REDIS_URL", default="")
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": REDIS_URL,
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        }
+    }
 
 # ---------- Django REST Framework ----------
 REST_FRAMEWORK = {

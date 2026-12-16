@@ -10,6 +10,9 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     # 健康檢查：給 Cloud Run / 負載平衡器用，會真的檢查 DB 和 Redis
     path("healthz", healthz, name="healthz"),
+    # Cloud Run 的 Google 前端保留了某些「以 z 結尾」的路徑（/healthz 會被攔下回 Google 404），
+    # 從外部打不到；平台內部探針直接敲 container 不受影響。對外檢查改用 /health
+    path("health", healthz, name="health"),
     # JWT：登入拿 token、換發 token、登出（把 refresh token 加入黑名單）
     # 登入用加了嚴格限流（5/minute）的 LoginView，防暴力破解
     path("api/auth/token/", LoginView.as_view(), name="token_obtain_pair"),

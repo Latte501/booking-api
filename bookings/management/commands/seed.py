@@ -30,6 +30,13 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--users", type=int, default=5)
         parser.add_argument("--bookings", type=int, default=30)
+        # 公開的正式環境（Cloud Run）只建服務項目：
+        # 下面的假帳號密碼寫在公開 repo 裡，建在對外網站上 = 任何人都能用 staff 身分登入
+        parser.add_argument(
+            "--services-only",
+            action="store_true",
+            help="只建立服務項目，不建使用者與預約（公開環境用）",
+        )
 
     @transaction.atomic  # 全部成功才寫入，中途出錯就全部還原
     def handle(self, *args, **options):
@@ -47,6 +54,10 @@ class Command(BaseCommand):
             )[0]
             for name, price, minutes in SERVICES
         ]
+
+        if options["services_only"]:
+            self.stdout.write(self.style.SUCCESS(f"完成：{len(services)} 個服務（未建立任何帳號）"))
+            return
 
         users = []
         for i in range(options["users"]):

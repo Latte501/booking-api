@@ -11,6 +11,7 @@
 
 import logging
 
+from django.conf import settings
 from django.db import connection
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -29,6 +30,11 @@ def _check_db() -> bool:
         return False
 
 
+def _redis_configured() -> bool:
+    """沒設 REDIS_URL 時（GCP 練習環境）快取是 LocMemCache，沒有 Redis 可以檢查"""
+    return "django_redis" in settings.CACHES["default"]["BACKEND"]
+
+
 def _check_redis() -> bool:
     try:
         return bool(get_redis_connection("default").ping())
@@ -41,9 +47,10 @@ def _check_redis() -> bool:
 def healthz(request):
     checks = {
         "db": "ok" if _check_db() else "error",
-        "redis": "ok" if _check_redis() else "error",
+        # 沒用 Redis 就回 "skipped"：不能因為「本來就沒有的東西」回 503，否則 Cloud Run 會一直重啟
+        "redis": ("ok" if _check_redis() else "error") if _redis_configured() else "skipped",
     }
-    healthy = all(value == "ok" for value in checks.values())
+    healthy = all(value in ("ok", "skipped") for value in checks.values())
     return JsonResponse(
         {"status": "ok" if healthy else "error", **checks},
         status=200 if healthy else 503,

@@ -74,3 +74,21 @@ def test_each_page_has_its_own_cache_key(api_client):
 
     assert len(page1["results"]) == 20
     assert len(page2["results"]) == 1
+
+
+LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+
+@pytest.mark.django_db
+def test_invalidation_works_without_redis(api_client, settings):
+    """GCP 練習環境沒開 Redis（LocMemCache 沒有 delete_pattern）：
+    改資料不能 500，而且快取仍要失效"""
+    settings.CACHES = LOCMEM  # pytest-django 的 settings fixture，測完自動還原
+    service = ServiceItemFactory(price=Decimal("100"))
+    api_client.get(URL)  # 寫入 LocMemCache
+
+    service.price = Decimal("200")
+    service.save()  # 觸發 signal → invalidate_service_list()，不能丟 AttributeError
+
+    response = api_client.get(URL)
+    assert response.data["results"][0]["price"] == "200.00"

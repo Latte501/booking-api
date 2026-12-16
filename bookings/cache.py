@@ -25,4 +25,10 @@ def invalidate_service_list() -> None:
     delete_pattern 是 django-redis 提供的，底層用 SCAN 分批找 key，不會卡住 Redis。
     key 很多時的替代方案：版本號 key（services:v3:...），失效時把版本 +1。
     """
-    cache.delete_pattern(f"{SERVICE_LIST_PREFIX}:*")
+    if hasattr(cache, "delete_pattern"):
+        cache.delete_pattern(f"{SERVICE_LIST_PREFIX}:*")
+    else:
+        # LocMemCache（GCP 練習環境沒開 Redis）沒有 delete_pattern，
+        # 直接呼叫會 AttributeError → 後台存檔回 500。退而求其次整個清空：
+        # 單一 instance、單一 worker 下只有這份快取，代價是限流計數也一起歸零（只有管理員改資料時才會發生）
+        cache.clear()
