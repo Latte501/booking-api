@@ -52,3 +52,53 @@ jobs:
       - run: pip install -r requirements.txt   # 3. 裝套件
 
       - run: pytest --cov --cov-report=term-missing           # 4. 跑測試＋覆蓋率（提示：pytest --cov ... --cov-report=term-missing）
+
+  # ---------------- CD：測試通過 + push 到 main → build、push、部署 ----------------
+  deploy:
+    needs: test                 # 哪個 job 綠燈才能開始？
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'   # PR 不部署
+    runs-on: ubuntu-latest
+    # 同一時間只允許一個部署；新的排隊，不會兩個版本搶著上線
+    concurrency: production
+
+    # WIF 需要：允許這個 job 向 GitHub 索取 OIDC token（身分證）
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      REGION: asia-east1
+      # 用 commit SHA 當 tag：不可變、可追溯、可 rollback
+      IMAGE: asia-east1-docker.pkg.dev/booking-api-demo-1216/booking-api/web:${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1. 拿 GitHub 的身分證去 GCP 換短期憑證（沒有任何 JSON key）
+      #    這兩個值不是機密：沒有 GitHub 簽發、符合條件的 token，知道了也沒用
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1093292144210/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: github-deployer@booking-api-demo-1216.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # 2. build & push（讓 docker 用剛剛的 GCP 憑證登入 Artifact Registry）
+      - run: gcloud auth configure-docker asia-east1-docker.pkg.dev --quiet
+      - run: docker build --platform linux/amd64 -t "$IMAGE" .   # Cloud Run 跑的是什麼 CPU 架構？
+      - run: docker push "$IMAGE"
+
+      # 3. 先 migrate 再上新版：新程式碼可能需要新欄位
+      #    （所以 migration 要「向下相容」：舊版程式碼在 migrate 後也還能跑）
+      - name: Run migrations (Cloud Run Job)
+        run: |
+          gcloud run jobs update migrate --image "$IMAGE" --region "$REGION"
+          gcloud run jobs execute migrate --region "$REGION" --wait
+
+      # 4. 部署：只換 image，其他設定（服務帳號、secret、Cloud SQL）沿用 Day 5 的
+      - name: Deploy to Cloud Run
+        run: gcloud run deploy booking-api --image "$IMAGE" --region "$REGION" --quiet
+
+      # 5. 部署後煙霧測試：打 /health，不是 200 就讓 job 失敗（紅燈）
+      - name: Smoke test
+        run: curl --fail --silent --show-error https://booking-api-1093292144210.asia-east1.run.app/health
