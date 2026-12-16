@@ -138,3 +138,114 @@ fixture 是 pytest 依參數名稱注入的「準備好的東西」，像餐具�
 
 API、後台、排程都需要同一條規則，寫在 view 裡會重複，規則改了也容易漏改。service 不認識 HTTP，用 `raise BookingNotCancellable`，由呼叫的人用 `try/except` 決定怎麼處理：view 轉成 400，排程寫進 log。
 </details>
+
+---
+
+## 補充：面試怎麼講、不知道怎麼下手時怎麼辦
+
+### Code First vs SDD
+- Day 1–2 用 Code First 搭骨架（探索技術、速度快）；取消預約這類有業務規則的功能改用 SDD：spec → tasks 驗收條件 → 測試 → 程式
+- `tasks.md` T1 的 6 條驗收條件 ↔ `tests.py` 的 6 個測試，一一對應（可追溯）
+
+### 檔案位置
+- 根目錄：`pytest.ini`、`.coveragerc`、`conftest.py`，是整個專案共用的（conftest 放在哪一層，底下所有測試都能用）
+- `bookings/`：這個 app 自己的 factory 和測試，依主題拆檔
+- `tests.py` 是 Django startapp 的預設檔案（T1 寫在這裡），裡面的 `make_booking` 等函式之後可以改用 factory，統一放進 `bookings/tests/`
+
+### 跟面試官講測試：4 句話
+① 工具和架構 → ② 測試從哪來（SDD 驗收條件 / 回頭補）→ ③ 2～3 個有故事的例子（N+1、BOLA、防冒用）→ ④ 怎麼證明有用（噴煙測試、誠實的 coverage、重構時保持綠燈）
+
+### 不知道從哪下手：5 步驟
+1. 用一句中文寫「誰 做了 什麼，應該 得到什麼結果」（有 spec 就抄驗收條件）
+2. 拆成 Arrange / Act / Assert
+3. 查工具箱，把中文換成程式（jwt_client、BookingFactory、client.get、refresh_from_db、pytest.raises……）
+4. 從最像的舊測試複製一份來改，不要從空白開始寫
+5. 跑綠燈之後，做一次噴煙測試
+
+每個 API 都用 5 類問題檢查一遍：**正常（200/201）、沒登入（401）、權限不足（403）、別人的資料（404）、壞資料（400）**
+
+### 噴煙測試（故意把程式改壞）
+原則：**這個測試在保護哪一行，就把那一行改壞**（刪掉、條件寫反、拿掉擋人的規則），一次只改一行，看完用 `git checkout -- 檔案` 還原，再跑一次確認恢復綠燈。
+
+| 測試 | 改壞的方式 | 結果 |
+|---|---|---|
+| N+1 | 刪掉 `select_related` | 2 次 → 8 次 |
+| list 防 BOLA | `get_queryset` 直接 `return qs` | count 2 → 5 |
+| 取消規則 | `CANCELLABLE_STATUSES` 加入 COMPLETED | `pytest.raises` 沒等到例外 |
+| 過去的時間 | `<=` 改成 `>=` | 該擋的沒擋、對照組反而被擋 |
+| 非 staff 回 403 | 拿掉 `request.user.is_staff` | 非 staff **和匿名**都失敗（AnonymousUser 是 truthy） |
+
+---
+
+## 補充字卡
+
+**F13** 「先看它紅一次」是把測試寫錯嗎？具體要怎麼做？
+
+<details><summary>答案</summary>
+
+不是。測試完全不動，是**故意把程式改壞**（像對煙霧偵測器噴煙），確認測試會變紅。看完用 `git checkout -- 檔案` 還原，再跑一次確認恢復綠燈。這是用來證明它不是一個永遠會過的假測試。
+</details>
+
+**F14** 防 BOLA 的 list 測試，`count` 的預期值是怎麼知道的？如果 Arrange 只放「自己 2 筆、別人 0 筆」會怎樣？
+
+<details><summary>答案</summary>
+
+count 來自分頁回應的 `count` 欄位。預期值來自 Arrange：資料是測試自己放的（每個測試的資料庫都是乾淨的，結束後 rollback），所以知道正確是 2，過濾壞掉會變 5。如果別人 0 筆，壞掉時 count 還是 2，抓不到 bug。原則：**Arrange 要讓「正確」和「壞掉」的結果不一樣。**
+</details>
+
+**F15** `return bool(request.user and request.user.is_staff)` 裡，真正擋人的是哪一段？只寫 `bool(request.user)` 會怎樣？
+
+<details><summary>答案</summary>
+
+是 `is_staff`。沒登入時 `request.user` 是 `AnonymousUser` 物件，不是 None，bool 之後是 True。所以只寫 `bool(request.user)` 的話，一般顧客**和匿名的人**都能新增服務（噴煙測試時兩個測試都變紅了）。
+</details>
+
+**F16** 寫測試不知道從哪下手時，有哪 5 個步驟？每個 API 要檢查哪 5 類情況？
+
+<details><summary>答案</summary>
+
+步驟：①一句中文（誰／做什麼／得到什麼）②拆 3A ③查工具箱換成程式 ④複製最像的舊測試來改 ⑤噴煙測試。
+5 類情況：正常 200/201、沒登入 401、權限不足 403、別人的資料 404、壞資料 400。
+</details>
+
+**F17** Code First 和 SDD 怎麼選？你在這個專案是怎麼用的？
+
+<details><summary>答案</summary>
+
+骨架和探索階段用 Code First，比較快；有明確業務規則的功能用 SDD，需求不容易漏，測試也有依據。本專案 Day 1–2 用 Code First 搭好 JWT、權限、篩選；取消預約用 SDD，tasks.md 的 6 條驗收條件對應 6 個測試，早期的功能則回頭補測試（N+1、BOLA）。
+</details>
+
+**F18** `@pytest.mark.django_db` 背後做了什麼？為什麼前一個測試建的資料不會影響下一個？
+
+<details><summary>答案</summary>
+
+允許這個測試存取資料庫。pytest-django 會建一個獨立的測試資料庫，每個測試在一個交易裡執行，結束後 rollback，所以每個測試開始時資料庫都是乾淨的。
+</details>
+
+**F19** coverage 會自己產生測試嗎？它實際上在做什麼？「排除測試檔」是不是代表測試檔不會執行？
+
+<details><summary>答案</summary>
+
+不會。pytest 負責執行測試，coverage 在旁邊記錄「產品程式碼有哪幾行被跑到」，就像地板上的腳印。排除測試檔只是「算分數時不數它」，測試照樣會執行；測試檔一定是 100%，算進去會灌水。腳印只代表「有走過」，不代表「有檢查」，沒有 assert 的測試也會讓 coverage 變高。
+</details>
+
+**F20** 把防冒用的測試刪掉，會發生什麼事？要怎麼防止這種情況？
+
+<details><summary>答案</summary>
+
+`views.py` 第 48 行（`perform_create`）變成沒被測到，coverage 下降，但剩下的測試全部還是綠燈，保護就悄悄消失了。用 `pytest --cov --cov-fail-under=80` 在 CI 設門檻，coverage 低於門檻就算失敗（Day 6 GitHub Actions 加上）。
+</details>
+
+**F21** `assert` 是什麼？一個測試沒有 assert 會怎樣？寫 assert 有哪 3 個重點？
+
+<details><summary>答案</summary>
+
+`assert 條件`：條件是 True 就繼續，False 就讓測試失敗，pytest 會印出實際值和預期值（例如 `assert 5 == 2`）。pytest 不會強制要寫 assert，沒有檢查的測試只要不報錯就永遠是綠燈。「檢查」也可以是 `pytest.raises`、`django_assert_num_queries`。三個重點：① 不只檢查 status code，還要檢查資料庫裡的結果 ② 預期值來自 Arrange，不要拿 response 跟 response 比 ③ 每個測試至少要有一個有意義的檢查。
+</details>
+
+**F22** `refresh_from_db()` 在做什麼？忘了寫的話，什麼情況會變成「假綠燈」？
+
+<details><summary>答案</summary>
+
+Python 物件像一張照片，不會自動同步資料庫；`refresh_from_db()` 是重新去資料庫拍一張最新的。最危險的是檢查「應該沒被改」的時候：例如「取消別人的預約回 404，B 的狀態不變」，如果 API 偷偷改了資料庫，但測試忘了 refresh，看到的還是舊照片上的「待確認」，結果是綠燈，bug 溜走了。規則：只要 assert 資料庫裡的值，就先 refresh。
+</details>
