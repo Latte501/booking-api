@@ -1,0 +1,14 @@
+# coverage 只算「產品程式碼」：測試檔、factory、migrations 一定會跑到，算進去會灌水
+[run]
+source = bookings, config
+omit =
+    */migrations/*
+    */tests.py
+    */test_*.py
+    */factories.py
+    config/asgi.py
+    config/wsgi.py
+
+[report]
+show_missing = true
+skip_empty = true

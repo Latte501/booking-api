@@ -7,3 +7,8 @@ psycopg[binary]>=3.2,<3.3
 gunicorn>=23,<24
 Faker>=33
 django-filter>=25,<26
+# 測試（SDD 任務 T1 起使用）
+pytest>=8,<9
+pytest-django>=4.9,<5
+factory_boy>=3.3,<4
+pytest-cov>=6,<8
