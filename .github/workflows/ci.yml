@@ -1,0 +1,54 @@
+# CI：每次 push 到 main 或開 PR，在全新的 Ubuntu 上跑完整測試
+
+name: CI
+
+on:
+  push:
+    branches: [main]        # 哪個分支被 push 時要跑？
+  pull_request:                # 任何 PR 都跑（不用填）
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    # service container：job 開始前 GitHub 先把這些 container 開起來（像迷你 docker-compose）
+    services:
+      postgres:
+        image: postgres:16-alpine         # 跟 docker-compose.yml 用同一個版本
+        env:
+          POSTGRES_DB: ci      # 假值：CI 用完即丟，不是真密碼
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - "5432:5432"            # 格式「主機:容器」，Postgres 預設 port 是？
+        # 等資料庫真的能接連線才開始跑 steps（相當於 depends_on: condition: service_healthy）
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - "6379:6379"            # Redis 預設 port 是？
+
+    # Django 啟動需要的環境變數（全部是假值）
+    env:
+      SECRET_KEY: ci-only-fake-secret-key-at-least-32-bytes   # 假值；JWT 的 HMAC 建議 ≥ 32 bytes
+      DEBUG: "False"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      CSRF_TRUSTED_ORIGINS: http://localhost
+      DATABASE_URL: postgres://ci:ci@localhost:5432/ci    # 格式 postgres://使用者:密碼@主機:port/資料庫（主機要連哪裡？）
+      REDIS_URL: redis://localhost:6379/0       # 格式 redis://主機:port/0
+
+    steps:
+      - uses: actions/checkout@v4          # 1. 把 repo 的程式碼拉下來
+
+      - uses: actions/setup-python@v5      # 2. 裝 Python
+        with:
+          python-version: "3.12"
+          cache: pip                       # 快取下載過的套件，下次跑更快
+
+      - run: pip install -r requirements.txt   # 3. 裝套件
+
+      - run: pytest --cov --cov-report=term-missing           # 4. 跑測試＋覆蓋率（提示：pytest --cov ... --cov-report=term-missing）
