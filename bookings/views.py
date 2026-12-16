@@ -1,8 +1,11 @@
-from rest_framework import permissions, viewsets
+from rest_framework import permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
 from .models import Booking, ServiceItem
 from .permissions import IsAdminOrReadOnly, IsOwnerOrStaff
 from .serializers import BookingSerializer, ServiceItemSerializer
+from .services import BookingNotCancellable, cancel_booking
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 
@@ -44,3 +47,18 @@ class BookingViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         # 預約人一律是目前登入的使用者
         serializer.save(customer=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        """取消預約（服務生）：找資料、呼叫 service、把結果轉成 HTTP 回應。
+
+        前端不送任何狀態值，只表達「我要取消」，狀態由後端決定。
+        get_object() 走 get_queryset（別人的預約 → 404，防 BOLA）
+        再走 IsOwnerOrStaff（第二道防線）。
+        """
+        booking = self.get_object()
+        try:
+            cancel_booking(booking)
+        except BookingNotCancellable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(booking).data)
