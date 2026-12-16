@@ -7,6 +7,17 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from bookings.factories import UserFactory
 
 
+@pytest.fixture(autouse=True)
+def clear_cache():
+    """每個測試前後都清空快取：Redis 不像測試 DB 會自動 rollback，
+    不清的話上一個測試抄的紙條會讓下一個測試讀到舊資料（測試互相污染）"""
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+    cache.clear()
+
+
 @pytest.fixture
 def api_client():
     """沒登入的 client（匿名）"""

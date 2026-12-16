@@ -1,7 +1,9 @@
+from django.core.cache import cache
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from .cache import SERVICE_LIST_TTL, service_list_key
 from .models import Booking, ServiceItem
 from .permissions import IsAdminOrReadOnly, IsOwnerOrStaff
 from .serializers import BookingSerializer, ServiceItemSerializer
@@ -21,6 +23,19 @@ class ServiceItemViewSet(viewsets.ModelViewSet):
         if self.request.user.is_staff:
             return ServiceItem.objects.all()
         return ServiceItem.objects.filter(is_active=True)
+
+    def list(self, request, *args, **kwargs):
+        # 管理員看得到已下架的服務，內容跟一般人不同 → 不走快取，
+        # 否則管理員的清單被快取後，會把下架服務洩漏給一般客人
+        if request.user.is_staff:
+            return super().list(request, *args, **kwargs)
+
+        key = service_list_key(request.query_params.get("page", "1"))
+        data = cache.get(key)
+        if data is None:  # cache miss：跑倉庫，順手抄一張紙條
+            data = super().list(request, *args, **kwargs).data
+            cache.set(key, data, timeout=SERVICE_LIST_TTL)
+        return Response(data)
 
 
 class BookingViewSet(viewsets.ModelViewSet):

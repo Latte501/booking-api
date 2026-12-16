@@ -19,6 +19,19 @@ services:
       redis:
         condition: service_started
 
+  # FastAPI 唯讀範例：讀同一個 Postgres，用來比較 Django 和 FastAPI（Day 4）
+  fastapi:
+    build: ./fastapi-demo
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    env_file: .env
+    volumes:
+      - ./fastapi-demo:/app
+    ports:
+      - "8002:8000"       # Swagger：http://localhost:8002/docs
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:16-alpine
     environment:

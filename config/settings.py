@@ -43,6 +43,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # 放第一個：最早開始計時、最晚結束，量到的是整個請求的時間
+    "config.logging.RequestLogMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -96,6 +98,31 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # 登入後導向 Swagger（Django 預設是不存在的 /accounts/profile/）
 LOGIN_REDIRECT_URL = "/api/docs/"
 
+# ---------- Log（結構化 JSON，印到 stdout）----------
+# 容器 / Cloud Run 的慣例：app 只管印到 stdout，收集和保存交給平台（12-Factor）
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"json": {"()": "config.logging.JsonFormatter"}},
+    "handlers": {
+        "stdout": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "json",
+        }
+    },
+    "root": {"handlers": ["stdout"], "level": "INFO"},
+}
+
+# ---------- 快取（Redis）----------
+# 位址從環境變數讀：容器內是 redis://redis:6379/0，上雲端換成 Memorystore 的位址
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": env("REDIS_URL"),
+    }
+}
+
 # ---------- Django REST Framework ----------
 REST_FRAMEWORK = {
     # 預設：沒登入只能讀，登入後才能寫（下一段會再細分權限）
@@ -111,6 +138,18 @@ REST_FRAMEWORK = {
     # 列表一次最多回傳 20 筆，避免一次撈出整張表
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
+    # 限流（計數器存在上面的 Redis cache，多個 worker 共用同一份）
+    # 全站預設寬鬆：防單一用戶 / 爬蟲拖垮服務；超過回 429 Too Many Requests
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",  # 沒登入：用 IP 計數
+        "rest_framework.throttling.UserRateThrottle",  # 有登入：用 user id 計數
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "100/minute",
+        "user": "1000/minute",
+        # 登入端點專用（ScopedRateThrottle，見 config/urls.py）：防暴力破解、撞庫
+        "login": "5/minute",
+    },
     # 讓 drf-spectacular 負責產生 OpenAPI 文件
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }

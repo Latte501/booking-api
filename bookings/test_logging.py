@@ -1,0 +1,82 @@
+"""結構化 log 測試：欄位齊全、request id 串得起來、密碼和 token 絕不進 log。只用假資料。
+
+caplog：pytest 內建 fixture，把這個測試期間印出的 log 紀錄（LogRecord）收集起來讓你檢查。
+"""
+
+import json
+import logging
+
+import pytest
+
+from bookings.factories import UserFactory
+from config.logging import JsonFormatter
+
+
+def request_records(caplog):
+    return [r for r in caplog.records if r.name == "booking.request"]
+
+
+def as_json_lines(caplog):
+    """用真正的 JsonFormatter 把收集到的 log 轉成上線時會印出的那幾行"""
+    formatter = JsonFormatter()
+    return [formatter.format(r) for r in caplog.records]
+
+
+@pytest.mark.django_db
+def test_request_log_has_structured_fields(jwt_client, user, caplog):
+    caplog.set_level(logging.INFO, logger="booking.request")
+
+    jwt_client.get("/api/services/?page=1")
+
+    record = request_records(caplog)[-1]
+    assert record.method == "GET"
+    assert record.path == "/api/services/"  # 不含 query string
+    assert record.status == 200
+    assert record.user_id == user.pk  # JWT 驗證後讀得到是誰
+    assert record.duration_ms >= 0
+
+
+@pytest.mark.django_db
+def test_log_line_is_valid_json(api_client, caplog):
+    """上線時印出的是一行合法 JSON，Cloud Logging 才能解析成欄位"""
+    caplog.set_level(logging.INFO, logger="booking.request")
+
+    response = api_client.get("/api/services/")
+
+    line = json.loads(as_json_lines(caplog)[-1])
+    assert line["severity"] == "INFO"
+    assert line["status"] == 200
+    assert line["user_id"] is None  # 匿名
+    assert line["request_id"] == response["X-Request-ID"]  # log 和回應的號碼牌一致
+
+
+@pytest.mark.django_db
+def test_request_id_reuses_valid_upstream_header(api_client):
+    """上游（Nginx / Cloud Run）發過號碼就沿用，才能跨服務串起來"""
+    response = api_client.get("/api/services/", HTTP_X_REQUEST_ID="trace-abc-123")
+    assert response["X-Request-ID"] == "trace-abc-123"
+
+
+@pytest.mark.django_db
+def test_request_id_rejects_weird_upstream_header(api_client):
+    """外部傳來的值不能全信：有換行之類的怪字元 → 自己發一個新的"""
+    response = api_client.get("/api/services/", HTTP_X_REQUEST_ID="evil\ninjected")
+    assert response["X-Request-ID"] != "evil\ninjected"
+    assert len(response["X-Request-ID"]) == 32  # uuid4().hex
+
+
+@pytest.mark.django_db
+def test_password_and_token_never_logged(api_client, caplog):
+    """白名單的價值：登入時的密碼、回傳的 token，一個字都不能出現在 log"""
+    caplog.set_level(logging.INFO)
+    UserFactory(username="logtest", password="super-secret-pw")
+
+    response = api_client.post(
+        "/api/auth/token/", {"username": "logtest", "password": "super-secret-pw"}
+    )
+    assert response.status_code == 200
+
+    everything = "\n".join(as_json_lines(caplog))
+    assert "super-secret-pw" not in everything
+    assert response.data["access"] not in everything
+    assert response.data["refresh"] not in everything

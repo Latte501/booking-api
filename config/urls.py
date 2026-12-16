@@ -1,16 +1,18 @@
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from rest_framework_simplejwt.views import (
-    TokenBlacklistView,
-    TokenObtainPairView,
-    TokenRefreshView,
-)
+from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
+
+from config.auth_views import LoginView
+from config.health import healthz
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # 健康檢查：給 Cloud Run / 負載平衡器用，會真的檢查 DB 和 Redis
+    path("healthz", healthz, name="healthz"),
     # JWT：登入拿 token、換發 token、登出（把 refresh token 加入黑名單）
-    path("api/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    # 登入用加了嚴格限流（5/minute）的 LoginView，防暴力破解
+    path("api/auth/token/", LoginView.as_view(), name="token_obtain_pair"),
     path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("api/auth/logout/", TokenBlacklistView.as_view(), name="token_logout"),
     # API 都放在 /api/ 底下

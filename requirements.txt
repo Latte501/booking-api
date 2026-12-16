@@ -12,3 +12,5 @@ pytest>=8,<9
 pytest-django>=4.9,<5
 factory_boy>=3.3,<4
 pytest-cov>=6,<8
+# 快取（Day 4）
+django-redis>=5.4,<6
