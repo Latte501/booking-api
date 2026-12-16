@@ -249,3 +249,14 @@ count 來自分頁回應的 `count` 欄位。預期值來自 Arrange：資料是
 
 Python 物件像一張照片，不會自動同步資料庫；`refresh_from_db()` 是重新去資料庫拍一張最新的。最危險的是檢查「應該沒被改」的時候：例如「取消別人的預約回 404，B 的狀態不變」，如果 API 偷偷改了資料庫，但測試忘了 refresh，看到的還是舊照片上的「待確認」，結果是綠燈，bug 溜走了。規則：只要 assert 資料庫裡的值，就先 refresh。
 </details>
+
+**F23** BOLA 的全名是什麼？跟 BFLA 差在哪？在你的專案裡各用什麼擋、哪個測試在防？
+
+<details><summary>答案</summary>
+
+BOLA = Broken **Object** Level Authorization（OWASP API Top 10 第 1 名）：只檢查有沒有登入，沒檢查「這筆資料是不是你的」，改個 id 就能碰別人的資料（打開別人的房間）。用 `get_queryset` 過濾、別人的資料回 404 擋住；測試是 `test_list_only_shows_own_bookings`、`test_cannot_retrieve_other_users_booking`。
+
+BFLA = Broken **Function** Level Authorization：一般使用者用到只有管理員能用的功能（走進員工機房）。用 `IsAdminOrReadOnly` 擋，回 403；測試是 `test_non_staff_cannot_create_service`。SDD 的 T3「顧客確認預約 → 403」也是在防 BFLA。
+
+分辨口訣：「把 id 換成別人的就能做到？」是 → BOLA；「這個動作本來就不該讓我做」→ BFLA。
+</details>
