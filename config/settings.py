@@ -141,6 +141,10 @@ LOGGING = {
     "root": {"handlers": ["stdout"], "level": "INFO"},
 }
 
+# Cloud Logging 的 trace 欄位要用到專案 ID（projects/<ID>/traces/...）。
+# 本機 / CI 不設 → 不輸出 trace 欄位；Cloud Run 由 CD 的 deploy 步驟設定
+GOOGLE_CLOUD_PROJECT = env("GOOGLE_CLOUD_PROJECT", default="")
+
 # ---------- 快取（Redis）----------
 # 位址從環境變數讀：容器內是 redis://redis:6379/0，上雲端換成 Memorystore 的位址
 # Day 5 決策：GCP 練習環境先不開 Memorystore（約每月 35 美元起，還要接 VPC）。

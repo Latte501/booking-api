@@ -97,7 +97,10 @@ jobs:
 
       # 4. 部署：只換 image，其他設定（服務帳號、secret、Cloud SQL）沿用 Day 5 的
       - name: Deploy to Cloud Run
-        run: gcloud run deploy booking-api --image "$IMAGE" --region "$REGION" --quiet
+        # GOOGLE_CLOUD_PROJECT：讓 JSON log 帶 trace 欄位，和 Cloud Run 的 request log 串在一起
+        run: |
+          gcloud run deploy booking-api --image "$IMAGE" --region "$REGION" --quiet \
+            --update-env-vars GOOGLE_CLOUD_PROJECT=booking-api-demo-1216
 
       # 5. 部署後煙霧測試：打 /health，不是 200 就讓 job 失敗（紅燈）
       - name: Smoke test

@@ -80,3 +80,41 @@ def test_password_and_token_never_logged(api_client, caplog):
     assert "super-secret-pw" not in everything
     assert response.data["access"] not in everything
     assert response.data["refresh"] not in everything
+
+
+# ---------- Day 6：trace 欄位，讓 Cloud Logging 把 app log 和 Cloud Run request log 串在一起 ----------
+TRACE_HEADER = "105445aa7843bc8bf206b12000100000/1;o=1"  # 假的 trace id（格式：TRACE_ID/SPAN_ID;o=1）
+TRACE_KEY = "logging.googleapis.com/trace"  # Cloud Logging 認得的特殊欄位
+
+
+@pytest.mark.django_db
+def test_trace_field_links_log_to_cloud_run_request(api_client, caplog, settings):
+    settings.GOOGLE_CLOUD_PROJECT = "demo-project"
+    caplog.set_level(logging.INFO, logger="booking.request")
+
+    api_client.get("/api/services/", HTTP_X_CLOUD_TRACE_CONTEXT=TRACE_HEADER)
+
+    line = json.loads(as_json_lines(caplog)[-1])
+    assert line[TRACE_KEY] == "projects/demo-project/traces/105445aa7843bc8bf206b12000100000"
+
+
+@pytest.mark.django_db
+def test_no_trace_field_outside_gcp(api_client, caplog, settings):
+    """本機 / CI 沒設 GOOGLE_CLOUD_PROJECT：不輸出 trace（組不出完整格式）"""
+    settings.GOOGLE_CLOUD_PROJECT = ""
+    caplog.set_level(logging.INFO, logger="booking.request")
+
+    api_client.get("/api/services/", HTTP_X_CLOUD_TRACE_CONTEXT=TRACE_HEADER)
+
+    assert TRACE_KEY not in json.loads(as_json_lines(caplog)[-1])
+
+
+@pytest.mark.django_db
+def test_trace_header_with_weird_value_is_ignored(api_client, caplog, settings):
+    """header 是外部輸入：不是 32 位 16 進位就不採用（跟 X-Request-ID 同一個原則）"""
+    settings.GOOGLE_CLOUD_PROJECT = "demo-project"
+    caplog.set_level(logging.INFO, logger="booking.request")
+
+    api_client.get("/api/services/", HTTP_X_CLOUD_TRACE_CONTEXT="evil\ninjected/1;o=1")
+
+    assert TRACE_KEY not in json.loads(as_json_lines(caplog)[-1])

@@ -30,13 +30,16 @@
 | 2026-12-17 | Cloud Run Job | `seed-services`（`manage.py seed --services-only`，只建 5 個服務、不建任何帳號） | asia-east1 | 只在執行時計費 | `gcloud run jobs delete seed-services --region=asia-east1` |
 | 2026-12-17 | Cloud Run Job | `migrate`（同一個 image，跑 `manage.py migrate`） | asia-east1 | 只在執行時計費（一次 < $0.01） | `gcloud run jobs delete migrate --region=asia-east1` |
 | 2026-12-16 | Docker image | `asia-east1-docker.pkg.dev/booking-api-demo-1216/booking-api/web:v1`、`web:v2`（linux/amd64） | asia-east1 | 含在 Artifact Registry | 隨倉庫一起刪除 |
+| 2026-12-17 | 服務帳號（CD 專用） | `github-deployer@booking-api-demo-1216.iam.gserviceaccount.com`（倉庫 `booking-api`：artifactregistry.writer；專案：run.developer；`booking-api-run`：serviceAccountUser） | global | 否 | `gcloud iam service-accounts delete github-deployer@booking-api-demo-1216.iam.gserviceaccount.com` |
+| 2026-12-17 | Workload Identity Pool + OIDC provider | pool `github` / provider `github-oidc`（只接受 `Latte501/booking-api` 的 `refs/heads/main`） | global | 否 | `gcloud iam workload-identity-pools delete github --location=global` |
+| 2026-12-17 | Docker image（CD 自動產生） | `web:<commit SHA>`，例如 `web:09e6f32…`，每次 push main 一個 | asia-east1 | 含在 Artifact Registry（每個約 100 MB，可設清理政策只留最近 N 個） | 隨倉庫一起刪除 |
 | 2026-12-17 | **Cloud Run 服務（公開）** | `booking-api` → https://booking-api-1093292144210.asia-east1.run.app（min 0 / max 1 instance，`--allow-unauthenticated`） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-api --region=asia-east1` |
 
 ## 部署設定摘要（Cloud Run 服務 `booking-api`）
 
 | 項目 | 值 | 理由 |
 |---|---|---|
-| image | `web:v3` | v2 新增 `/health`（Cloud Run 前端會攔下 `/healthz`）；v3 新增 seed `--services-only` |
+| image | `web:<commit SHA>`（Day 6 起由 GitHub Actions 自動部署；之前手動 `web:v3`） | v2 新增 `/health`（Cloud Run 前端會攔下 `/healthz`）；v3 新增 seed `--services-only` |
 | 服務帳號 | `booking-api-run` | 最小權限，不用預設的 Editor 帳號 |
 | Cloud SQL | `--add-cloudsql-instances` → `/cloudsql/...` Unix socket | 不開放 DB 公開連線，走 IAM 驗證的通道 |
 | Secret | `DATABASE_URL`、`SECRET_KEY`（`:latest`） | 密碼不出現在主控台、shell 歷史、CI log |
@@ -50,8 +53,9 @@
 3. `gcloud sql instances delete booking-db`　← **唯一會持續計費的資源，最重要**
 4. `gcloud secrets delete DATABASE_URL` / `gcloud secrets delete SECRET_KEY`
 5. `gcloud artifacts repositories delete booking-api --location=asia-east1`
-6. `gcloud iam service-accounts delete booking-api-run@booking-api-demo-1216.iam.gserviceaccount.com`
-7. （或一次全部）`gcloud projects delete booking-api-demo-1216`
+6. `gcloud iam workload-identity-pools delete github --location=global` / `gcloud iam service-accounts delete github-deployer@booking-api-demo-1216.iam.gserviceaccount.com`
+7. `gcloud iam service-accounts delete booking-api-run@booking-api-demo-1216.iam.gserviceaccount.com`
+8. （或一次全部）`gcloud projects delete booking-api-demo-1216`
 
 ## 已啟用的 API
 
@@ -61,3 +65,4 @@
 - [x] artifactregistry.googleapis.com（2026-12-16 啟用）
 - [x] sqladmin.googleapis.com（2026-12-16 啟用）
 - [x] secretmanager.googleapis.com（2026-12-16 啟用）
+- [x] iamcredentials.googleapis.com、sts.googleapis.com（2026-12-17 啟用，WIF 用）
