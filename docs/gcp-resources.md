@@ -35,7 +35,7 @@
 | 2026-12-17 | Docker image（CD 自動產生） | `web:<commit SHA>`，例如 `web:09e6f32…`，每次 push main 一個 | asia-east1 | 含在 Artifact Registry（每個約 100 MB，可設清理政策只留最近 N 個） | 隨倉庫一起刪除 |
 | 2026-12-17 | **Cloud Run 服務（公開）** | `booking-api` → https://booking-api-1093292144210.asia-east1.run.app（min 0 / max 1 instance，`--allow-unauthenticated`） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-api --region=asia-east1` |
 | 2026-12-17 | Docker image（FastAPI 範例） | `fastapi:d80a91a`（第一次手動 build/push）；之後 `fastapi:<commit SHA>` 由 GitHub Actions 的 `deploy-fastapi` job 自動產生 | asia-east1 | 含在 Artifact Registry | 隨倉庫一起刪除 |
-| 2026-12-17 | **Cloud Run 服務（公開，FastAPI 範例）** | `booking-fastapi` → https://booking-fastapi-1093292144210.asia-east1.run.app（唯讀 `/services`、`/docs`；min 0 / max 1；共用 `booking-api-run` 服務帳號、只掛 `DATABASE_URL` secret 和 Cloud SQL） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-fastapi --region=asia-east1` |
+| 2026-12-17 | **Cloud Run 服務（公開，FastAPI 範例）** | `booking-fastapi` → https://booking-fastapi-1093292144210.asia-east1.run.app（唯讀 `/services`、`/docs`；min 0 / max 1；2026-12-18 起改用專屬服務帳號 `booking-fastapi-run`、secret `FASTAPI_DATABASE_URL`（唯讀 DB 使用者 `fastapi_ro`）和 Cloud SQL） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-fastapi --region=asia-east1` |
 | 2026-12-17 | Log-based metric（counter） | `booking_5xx_count`（filter：cloud_run_revision ＋ service `booking-api` ＋ `jsonPayload.logger="booking.request"` ＋ `severity>=ERROR`） | global | 幾乎 $0（在 Monitoring 免費額度內） | `gcloud logging metrics delete booking_5xx_count` |
 | 2026-12-17 | Uptime check | `booking-api-health-RUZ1LlLAULY`（HTTPS `/health`，每 5 分鐘，asia-pacific / usa-oregon / europe，timeout 10s） | global | $0（每月約 2.6 萬次，免費額度 100 萬次） | `gcloud monitoring uptime delete booking-api-health-RUZ1LlLAULY` |
 | 2026-12-17 | 通知管道（email） | `Booking API on-call`（`notificationChannels/15287622060527987788`） | global | 否 | `gcloud beta monitoring channels delete projects/booking-api-demo-1216/notificationChannels/15287622060527987788` |
@@ -43,6 +43,9 @@
 | 2026-12-17 | Alert policy | `booking-api 5xx > 10 in 5 min`（定義在 `monitoring/error-rate-alert.json`） | global | 同上 | 同上 |
 | 2026-12-18 | **Cloud Run 服務（私有，admin 後台）** | `booking-admin` → https://booking-admin-1093292144210.asia-east1.run.app（同一個 `web:<SHA>` image；`ADMIN_ENABLED=True`；`--no-allow-unauthenticated --iap`；min 0 / max 1；`booking-api-run` 服務帳號、`DATABASE_URL`／`SECRET_KEY` secret、Cloud SQL） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-admin --region=asia-east1` |
 | 2026-12-18 | IAP（Cloud Run 直接整合） | `booking-admin` 上的 IAP；IAP 服務代理 `service-1093292144210@gcp-sa-iap` 有 `run.invoker`；`user:lattelee20260114@gmail.com` 有 `iap.httpsResourceAccessor` | asia-east1 | IAP 本身不收費 | 隨 `booking-admin` 刪除 |
+| 2026-12-18 | 服務帳號（FastAPI 專用） | `booking-fastapi-run@booking-api-demo-1216.iam.gserviceaccount.com`（專案：cloudsql.client；secret：secretAccessor 只綁 `FASTAPI_DATABASE_URL`；讀不到 `SECRET_KEY`、`DATABASE_URL`；`github-deployer` 對它有 serviceAccountUser） | global | 否 | `gcloud iam service-accounts delete booking-fastapi-run@booking-api-demo-1216.iam.gserviceaccount.com` |
+| 2026-12-18 | Secret Manager | `FASTAPI_DATABASE_URL`（`fastapi_ro` 的 Unix socket 連線字串，密碼隨機 48 字元 hex） | global | 幾乎 $0 | `gcloud secrets delete FASTAPI_DATABASE_URL` |
+| 2026-12-18 | Cloud SQL 使用者（SQL `CREATE ROLE` 建立，**不是** `gcloud sql users create`，避免自動加入 cloudsqlsuperuser） | `fastapi_ro`：只有 `CONNECT booking`、`USAGE public`、`SELECT bookings_serviceitem` | — | 否 | 在 DB 執行 `DROP ROLE fastapi_ro;`（或隨 instance 刪除） |
 
 ## 部署設定摘要（Cloud Run 服務 `booking-api`）
 
@@ -60,10 +63,10 @@
 1. `gcloud run services delete booking-api --region=asia-east1` / `gcloud run services delete booking-fastapi --region=asia-east1` / `gcloud run services delete booking-admin --region=asia-east1`
 2. `gcloud run jobs delete migrate --region=asia-east1` / `gcloud run jobs delete seed-services --region=asia-east1`
 3. `gcloud sql instances delete booking-db`　← **唯一會持續計費的資源，最重要**
-4. `gcloud secrets delete DATABASE_URL` / `gcloud secrets delete SECRET_KEY`
+4. `gcloud secrets delete DATABASE_URL` / `gcloud secrets delete SECRET_KEY` / `gcloud secrets delete FASTAPI_DATABASE_URL`
 5. `gcloud artifacts repositories delete booking-api --location=asia-east1`
 6. `gcloud iam workload-identity-pools delete github --location=global` / `gcloud iam service-accounts delete github-deployer@booking-api-demo-1216.iam.gserviceaccount.com`
-7. `gcloud iam service-accounts delete booking-api-run@booking-api-demo-1216.iam.gserviceaccount.com`
+7. `gcloud iam service-accounts delete booking-api-run@booking-api-demo-1216.iam.gserviceaccount.com` / `gcloud iam service-accounts delete booking-fastapi-run@booking-api-demo-1216.iam.gserviceaccount.com`
 8. 監控：先刪兩個 alert policy（`gcloud monitoring policies list` / `delete <ID>`）→ `gcloud monitoring uptime delete booking-api-health-RUZ1LlLAULY` → 刪通知管道 → `gcloud logging metrics delete booking_5xx_count`
 9. （或一次全部）`gcloud projects delete booking-api-demo-1216`
 
