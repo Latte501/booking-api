@@ -74,6 +74,15 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(data, ensure_ascii=False)
 
 
+def _level_for(status: int) -> int:
+    """依狀態碼決定 severity：5xx 是我們的錯（要叫人），4xx 多半是 client 的錯，其他是正常流量。"""
+    if status >= 500:
+        return logging.ERROR
+    if status >= 400:
+        return logging.WARNING
+    return logging.INFO
+
+
 class RequestLogMiddleware:
     """店門口的取號機：發號碼牌、計時，請求結束時記一行 JSON log。"""
 
@@ -90,7 +99,8 @@ class RequestLogMiddleware:
         try:
             response = self.get_response(request)
             response["X-Request-ID"] = request_id  # 還給客人，回報問題時給這串號碼就好
-            request_logger.info(
+            request_logger.log(
+                _level_for(response.status_code),
                 "request finished",
                 extra={
                     "method": request.method,

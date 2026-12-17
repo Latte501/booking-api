@@ -118,3 +118,32 @@ def test_trace_header_with_weird_value_is_ignored(api_client, caplog, settings):
     api_client.get("/api/services/", HTTP_X_CLOUD_TRACE_CONTEXT="evil\ninjected/1;o=1")
 
     assert TRACE_KEY not in json.loads(as_json_lines(caplog)[-1])
+
+
+# --- severity 依狀態碼分級：Cloud Logging 才能用「嚴重性：錯誤」篩出 5xx ---
+@pytest.mark.parametrize(
+    "status, level",
+    [
+        (200, logging.INFO),
+        (302, logging.INFO),
+        (401, logging.WARNING),
+        (404, logging.WARNING),
+        (500, logging.ERROR),
+        (503, logging.ERROR),
+    ],
+)
+def test_level_for_status(status, level):
+    from config.logging import _level_for
+
+    assert _level_for(status) == level
+
+
+def test_404_request_log_is_warning_severity(api_client, caplog):
+    caplog.set_level(logging.INFO, logger="booking.request")
+
+    api_client.get("/api/does-not-exist/")
+
+    # 404 時 Django 自己的 django.request 也會記一筆 Not Found，所以只挑我們的 request log
+    line = json.loads(JsonFormatter().format(request_records(caplog)[-1]))
+    assert line["status"] == 404
+    assert line["severity"] == "WARNING"
