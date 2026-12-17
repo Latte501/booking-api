@@ -96,6 +96,7 @@ class RequestLogMiddleware:
         token = request_id_var.set(request_id)
         trace_token = trace_id_var.set(self._trace_id(request))
         start = time.monotonic()  # monotonic：不受系統校時影響，適合量經過時間
+        y
         try:
             response = self.get_response(request)
             response["X-Request-ID"] = request_id  # 還給客人，回報問題時給這串號碼就好
