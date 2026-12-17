@@ -1,5 +1,5 @@
 Django>=5.2,<5.3
-djangorestframework>=3.16,<3.17
+djangorestframework>=3.18.2,<3.19   # 3.16 有 5 個已知漏洞（pip-audit 抓到），3.18.2 修好
 drf-spectacular>=0.28,<0.29
 djangorestframework-simplejwt>=5.5,<6
 django-environ>=0.12,<0.13
@@ -8,7 +8,7 @@ gunicorn>=23,<24
 Faker>=33
 django-filter>=25,<26
 # 測試（SDD 任務 T1 起使用）
-pytest>=8,<9
+pytest>=9.0.3,<10   # 8.x 有 CVE-2025-71176
 pytest-django>=4.9,<5
 factory_boy>=3.3,<4
 pytest-cov>=6,<8
