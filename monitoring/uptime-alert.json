@@ -1,0 +1,31 @@
+{
+  "displayName": "booking-api /health down (2+ regions, 5 min)",
+  "documentation": {
+    "content": "Uptime check booking-api-health 至少 2 個地區失敗超過 5 分鐘。先看 Cloud Run 修訂版是否啟動失敗，再看 Log Explorer severity>=ERROR。",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Uptime check failing in more than 1 region",
+      "conditionThreshold": {
+        "filter": "resource.type = \"uptime_url\" AND metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.labels.check_id = \"booking-api-health-RUZ1LlLAULY\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "1200s",
+            "perSeriesAligner": "ALIGN_NEXT_OLDER",
+            "crossSeriesReducer": "REDUCE_COUNT_FALSE",
+            "groupByFields": ["resource.label.project_id", "resource.label.host"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 1,
+        "duration": "300s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "notificationChannels": [
+    "projects/booking-api-demo-1216/notificationChannels/15287622060527987788"
+  ]
+}

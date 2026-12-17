@@ -1,0 +1,30 @@
+{
+  "displayName": "booking-api 5xx > 10 in 5 min",
+  "documentation": {
+    "content": "booking_5xx_count 5 分鐘內超過 10 次。Log Explorer 篩 jsonPayload.logger=\"booking.request\" severity>=ERROR，用 trace 找到對應的 request。",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "5xx count over 10 per 5 min",
+      "conditionThreshold": {
+        "filter": "resource.type = \"cloud_run_revision\" AND metric.type = \"logging.googleapis.com/user/booking_5xx_count\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 10,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "notificationChannels": [
+    "projects/booking-api-demo-1216/notificationChannels/15287622060527987788"
+  ]
+}
