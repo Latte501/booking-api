@@ -105,3 +105,56 @@ jobs:
       # 5. 部署後煙霧測試：打 /health，不是 200 就讓 job 失敗（紅燈）
       - name: Smoke test
         run: curl --fail --silent --show-error https://booking-api-1093292144210.asia-east1.run.app/health
+
+  # ================= 第二個服務：FastAPI 唯讀範例（fastapi-demo/） =================
+  # 同一個 repo、兩個服務：各自的 test → deploy，用 needs 串起來，互不影響
+
+  test-fastapi:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fastapi-demo     # 這個 job 的指令都在子資料夾裡跑
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: fastapi-demo/requirements.txt
+      - run: pip install -r requirements.txt
+      # 測試用記憶體 SQLite + dependency_overrides，不需要 Postgres / Redis service container
+      - run: pytest
+
+  deploy-fastapi:
+    needs: test-fastapi
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'   # PR 不部署
+    runs-on: ubuntu-latest
+    concurrency: production-fastapi     # 跟 Django 的部署分開排隊，兩個服務可以同時部署
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGION: asia-east1
+      IMAGE: asia-east1-docker.pkg.dev/booking-api-demo-1216/booking-api/fastapi:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 同一組 WIF + 同一個 github-deployer（run.developer 可以更新「已存在」的服務）
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1093292144210/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: github-deployer@booking-api-demo-1216.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - run: gcloud auth configure-docker asia-east1-docker.pkg.dev --quiet
+      - run: docker build --platform linux/amd64 -t "$IMAGE" fastapi-demo   # build context 是子資料夾
+      - run: docker push "$IMAGE"
+
+      # 不跑 migrate：FastAPI 只讀，資料表由 Django 的 migration 管
+      # 只換 image；服務帳號、DATABASE_URL secret、Cloud SQL 連線沿用第一次手動部署的設定
+      - name: Deploy to Cloud Run
+        run: gcloud run deploy booking-fastapi --image "$IMAGE" --region "$REGION" --quiet
+
+      # /healthz 會被 Cloud Run 前端攔下（404），所以打真的端點；會連到 Cloud SQL，順便驗證 DB
+      - name: Smoke test
+        run: curl --fail --silent --show-error "https://booking-fastapi-1093292144210.asia-east1.run.app/services?limit=1"

@@ -34,6 +34,8 @@
 | 2026-12-17 | Workload Identity Pool + OIDC provider | pool `github` / provider `github-oidc`（只接受 `Latte501/booking-api` 的 `refs/heads/main`） | global | 否 | `gcloud iam workload-identity-pools delete github --location=global` |
 | 2026-12-17 | Docker image（CD 自動產生） | `web:<commit SHA>`，例如 `web:09e6f32…`，每次 push main 一個 | asia-east1 | 含在 Artifact Registry（每個約 100 MB，可設清理政策只留最近 N 個） | 隨倉庫一起刪除 |
 | 2026-12-17 | **Cloud Run 服務（公開）** | `booking-api` → https://booking-api-1093292144210.asia-east1.run.app（min 0 / max 1 instance，`--allow-unauthenticated`） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-api --region=asia-east1` |
+| 2026-12-17 | Docker image（FastAPI 範例） | `fastapi:d80a91a`（第一次手動 build/push）；之後 `fastapi:<commit SHA>` 由 GitHub Actions 的 `deploy-fastapi` job 自動產生 | asia-east1 | 含在 Artifact Registry | 隨倉庫一起刪除 |
+| 2026-12-17 | **Cloud Run 服務（公開，FastAPI 範例）** | `booking-fastapi` → https://booking-fastapi-1093292144210.asia-east1.run.app（唯讀 `/services`、`/docs`；min 0 / max 1；共用 `booking-api-run` 服務帳號、只掛 `DATABASE_URL` secret 和 Cloud SQL） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-fastapi --region=asia-east1` |
 | 2026-12-17 | Log-based metric（counter） | `booking_5xx_count`（filter：cloud_run_revision ＋ service `booking-api` ＋ `jsonPayload.logger="booking.request"` ＋ `severity>=ERROR`） | global | 幾乎 $0（在 Monitoring 免費額度內） | `gcloud logging metrics delete booking_5xx_count` |
 | 2026-12-17 | Uptime check | `booking-api-health-RUZ1LlLAULY`（HTTPS `/health`，每 5 分鐘，asia-pacific / usa-oregon / europe，timeout 10s） | global | $0（每月約 2.6 萬次，免費額度 100 萬次） | `gcloud monitoring uptime delete booking-api-health-RUZ1LlLAULY` |
 | 2026-12-17 | 通知管道（email） | `Booking API on-call`（`notificationChannels/15287622060527987788`） | global | 否 | `gcloud beta monitoring channels delete projects/booking-api-demo-1216/notificationChannels/15287622060527987788` |
@@ -53,7 +55,7 @@
 
 ## 清理順序（不刪整個專案時）
 
-1. `gcloud run services delete booking-api --region=asia-east1`
+1. `gcloud run services delete booking-api --region=asia-east1` / `gcloud run services delete booking-fastapi --region=asia-east1`
 2. `gcloud run jobs delete migrate --region=asia-east1` / `gcloud run jobs delete seed-services --region=asia-east1`
 3. `gcloud sql instances delete booking-db`　← **唯一會持續計費的資源，最重要**
 4. `gcloud secrets delete DATABASE_URL` / `gcloud secrets delete SECRET_KEY`
