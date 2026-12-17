@@ -51,6 +51,14 @@ jobs:
 
       - run: pip install -r requirements.txt   # 3. 裝套件
 
+      # 3.5 依賴漏洞掃描：比對 PyPI / OSV 的已知漏洞，有漏洞就讓 job 失敗（擋 merge）
+      #     要暫時略過某個漏洞：加 --ignore-vuln <ID>，旁邊註解寫「原因、誰決定、哪天重新檢查」
+      #     不要用 || true / continue-on-error：那等於把守門員開除
+      - name: Audit dependencies (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
       - run: pytest --cov --cov-report=term-missing           # 4. 跑測試＋覆蓋率（提示：pytest --cov ... --cov-report=term-missing）
 
   # ---------------- CD：測試通過 + push 到 main → build、push、部署 ----------------
@@ -143,6 +151,11 @@ jobs:
           cache: pip
           cache-dependency-path: fastapi-demo/requirements.txt
       - run: pip install -r requirements.txt
+      # 依賴漏洞掃描（規則同 test job）；working-directory 已是 fastapi-demo/，所以這裡的 requirements.txt 是 FastAPI 的那份
+      - name: Audit dependencies (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
       # 測試用記憶體 SQLite + dependency_overrides，不需要 Postgres / Redis service container
       - run: pytest
 
