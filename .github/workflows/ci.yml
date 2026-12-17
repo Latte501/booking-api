@@ -117,10 +117,12 @@ jobs:
 
       # admin 前面有 IAP，CI 沒有 Google 登入，打不到 Django。
       # 改驗證「IAP 有在擋」：匿名請求要被 302 導去 Google 登入（502 = OAuth 設定壞了；200 = IAP 被關掉了）
+      # write-out 結尾一定要有 \n：沒有換行的話 read 讀到 EOF 會回傳 1，
+      # Actions 用 bash -e 跑，整個 step 會在 echo 之前就失敗（變數其實已經讀到了）
       - name: Smoke test admin (IAP must redirect to Google sign-in)
         run: |
           read -r code location < <(curl --silent --output /dev/null \
-            --write-out '%{http_code} %{redirect_url}' \
+            --write-out '%{http_code} %{redirect_url}\n' \
             https://booking-admin-1093292144210.asia-east1.run.app/admin/)
           echo "status=$code location=${location%%\?*}"
           [ "$code" = "302" ] && [[ "$location" == https://accounts.google.com/* ]]
