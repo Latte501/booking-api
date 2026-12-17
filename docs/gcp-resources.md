@@ -41,6 +41,8 @@
 | 2026-12-17 | 通知管道（email） | `Booking API on-call`（`notificationChannels/15287622060527987788`） | global | 否 | `gcloud beta monitoring channels delete projects/booking-api-demo-1216/notificationChannels/15287622060527987788` |
 | 2026-12-17 | Alert policy | `booking-api /health down (2+ regions, 5 min)`（定義在 `monitoring/uptime-alert.json`） | global | 很小（每個條件約 $0.10/月，以 GCP 價目表為準） | `gcloud monitoring policies list` 找 ID → `gcloud monitoring policies delete <ID>` |
 | 2026-12-17 | Alert policy | `booking-api 5xx > 10 in 5 min`（定義在 `monitoring/error-rate-alert.json`） | global | 同上 | 同上 |
+| 2026-12-18 | **Cloud Run 服務（私有，admin 後台）** | `booking-admin` → https://booking-admin-1093292144210.asia-east1.run.app（同一個 `web:<SHA>` image；`ADMIN_ENABLED=True`；`--no-allow-unauthenticated --iap`；min 0 / max 1；`booking-api-run` 服務帳號、`DATABASE_URL`／`SECRET_KEY` secret、Cloud SQL） | asia-east1 | 免費額度內幾乎 $0（縮到 0 時不計費） | `gcloud run services delete booking-admin --region=asia-east1` |
+| 2026-12-18 | IAP（Cloud Run 直接整合） | `booking-admin` 上的 IAP；IAP 服務代理 `service-1093292144210@gcp-sa-iap` 有 `run.invoker`；`user:lattelee20260114@gmail.com` 有 `iap.httpsResourceAccessor` | asia-east1 | IAP 本身不收費 | 隨 `booking-admin` 刪除 |
 
 ## 部署設定摘要（Cloud Run 服務 `booking-api`）
 
@@ -55,7 +57,7 @@
 
 ## 清理順序（不刪整個專案時）
 
-1. `gcloud run services delete booking-api --region=asia-east1` / `gcloud run services delete booking-fastapi --region=asia-east1`
+1. `gcloud run services delete booking-api --region=asia-east1` / `gcloud run services delete booking-fastapi --region=asia-east1` / `gcloud run services delete booking-admin --region=asia-east1`
 2. `gcloud run jobs delete migrate --region=asia-east1` / `gcloud run jobs delete seed-services --region=asia-east1`
 3. `gcloud sql instances delete booking-db`　← **唯一會持續計費的資源，最重要**
 4. `gcloud secrets delete DATABASE_URL` / `gcloud secrets delete SECRET_KEY`
@@ -75,3 +77,4 @@
 - [x] secretmanager.googleapis.com（2026-12-16 啟用）
 - [x] iamcredentials.googleapis.com、sts.googleapis.com（2026-12-17 啟用，WIF 用）
 - [x] logging.googleapis.com、monitoring.googleapis.com（專案預設啟用，Day 6 用來建 metric、uptime、alert）
+- [x] iap.googleapis.com、cloudresourcemanager.googleapis.com（2026-12-18 啟用，`booking-admin` 的 IAP 用）

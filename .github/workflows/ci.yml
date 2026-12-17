@@ -106,6 +106,25 @@ jobs:
       - name: Smoke test
         run: curl --fail --silent --show-error https://booking-api-1093292144210.asia-east1.run.app/health
 
+      # 6. admin 後台：同一個 image（build once, deploy many），只換 image。
+      #    ADMIN_ENABLED=True 明確寫在這裡：它是這個服務存在的理由，要留在版本控制裡（誤刪也會在下次部署補回）。
+      #    存取設定（--no-allow-unauthenticated、IAP）、secret、Cloud SQL 刻意「不」放這裡，沿用第一次手動部署的設定
+      #    → github-deployer 只需要 run.developer，CI 被入侵也改不了誰能進後台
+      - name: Deploy admin service (behind IAP)
+        run: |
+          gcloud run deploy booking-admin --image "$IMAGE" --region "$REGION" --quiet \
+            --update-env-vars ADMIN_ENABLED=True,GOOGLE_CLOUD_PROJECT=booking-api-demo-1216
+
+      # admin 前面有 IAP，CI 沒有 Google 登入，打不到 Django。
+      # 改驗證「IAP 有在擋」：匿名請求要被 302 導去 Google 登入（502 = OAuth 設定壞了；200 = IAP 被關掉了）
+      - name: Smoke test admin (IAP must redirect to Google sign-in)
+        run: |
+          read -r code location < <(curl --silent --output /dev/null \
+            --write-out '%{http_code} %{redirect_url}' \
+            https://booking-admin-1093292144210.asia-east1.run.app/admin/)
+          echo "status=$code location=${location%%\?*}"
+          [ "$code" = "302" ] && [[ "$location" == https://accounts.google.com/* ]]
+
   # ================= 第二個服務：FastAPI 唯讀範例（fastapi-demo/） =================
   # 同一個 repo、兩個服務：各自的 test → deploy，用 needs 串起來，互不影響
 
