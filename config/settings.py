@@ -32,6 +32,13 @@ ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 # 協定（https）也要對上，所以正式網址要列在這裡。例：https://booking-api-xxx.run.app
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 
+# ---------- admin 後台要不要掛（前後台分離）----------
+# 同一個 image 部署成兩個 Cloud Run 服務：
+#   booking-api   （公開）  ADMIN_ENABLED=False → /admin/ 直接 404，外人連登入頁都看不到
+#   booking-admin （開 IAP）ADMIN_ENABLED=True  → 只有公司帳號通過 IAP 才進得來
+# 預設跟著 DEBUG：本機開發（DEBUG=True）照常有 admin；正式環境沒明確打開就是關的（安全的預設值）
+ADMIN_ENABLED = env.bool("ADMIN_ENABLED", default=DEBUG)
+
 # Cloud Run 的 Google 前端已經把 HTTPS 解開，送進來的是 http，
 # 但會加上 X-Forwarded-Proto: https。告訴 Django 相信這個 header，
 # request.is_secure() 才會是 True。
