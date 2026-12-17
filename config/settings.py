@@ -200,6 +200,12 @@ REST_FRAMEWORK = {
         # 登入端點專用（ScopedRateThrottle，見 config/urls.py）：防暴力破解、撞庫
         "login": "5/minute",
     },
+    # 匿名 / 登入限流用 IP 計數，IP 從 X-Forwarded-For 讀。
+    # 代理會把真實來源 IP 加在「最右邊」，左邊 client 可以亂寫 → 只信從右邊數第 N 個。
+    # 沒設的話 DRF 會拿整串 header 當 key，攻擊者每次換假 IP 就能繞過限流。
+    # Cloud Run 前面一層 Google 前端 → 1；之後加了 HTTPS 負載平衡器要再確認 header 有幾段。
+    # 本機沒有代理（沒有 XFF header）時，DRF 會退回用 REMOTE_ADDR，不受影響。
+    "NUM_PROXIES": env.int("NUM_PROXIES", default=1),
     # 讓 drf-spectacular 負責產生 OpenAPI 文件
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }

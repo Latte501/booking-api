@@ -45,3 +45,34 @@ def test_login_limit_does_not_affect_other_endpoints(api_client):
         api_client.post(LOGIN_URL, {"username": "nobody", "password": "x"})
 
     assert api_client.get("/api/services/").status_code == 200
+
+
+# ---------- X-Forwarded-For 偽造：限流不能被「換假 IP」繞過 ----------
+# Cloud Run 的 Google 前端會把「它看到的真實來源 IP」加在 X-Forwarded-For 的最右邊；
+# 左邊的部分 client 可以自己亂寫。以下用測試模擬「經過 Google 前端之後」的 header。
+REAL_IP = "203.0.113.7"  # 文件用的保留 IP（RFC 5737），不是真的位址
+
+
+@pytest.mark.django_db
+def test_login_throttle_cannot_be_bypassed_by_spoofed_xff(api_client):
+    """攻擊者每次在 XFF 左邊塞不同的假 IP，但真實 IP（最右邊）都一樣 → 第 6 次還是要 429"""
+    wrong = {"username": "victim", "password": "guess-wrong"}
+
+    for i in range(5):
+        api_client.post(LOGIN_URL, wrong, HTTP_X_FORWARDED_FOR=f"10.0.0.{i}, {REAL_IP}")
+
+    response = api_client.post(LOGIN_URL, wrong, HTTP_X_FORWARDED_FOR=f"10.0.0.99, {REAL_IP}")
+
+    assert response.status_code == 429
+
+
+@pytest.mark.django_db
+def test_different_real_clients_have_separate_login_quota(api_client):
+    """反向檢查：真實 IP 不同的兩個人，額度各算各的（別修過頭，把所有人算成同一個）"""
+    wrong = {"username": "victim", "password": "guess-wrong"}
+    for _ in range(5):
+        api_client.post(LOGIN_URL, wrong, HTTP_X_FORWARDED_FOR=REAL_IP)
+
+    response = api_client.post(LOGIN_URL, wrong, HTTP_X_FORWARDED_FOR="198.51.100.20")
+
+    assert response.status_code == 401  # 密碼錯，但沒有被別人的額度連坐
