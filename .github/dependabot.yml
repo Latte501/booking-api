@@ -1,0 +1,30 @@
+# Dependabot：每週檢查依賴有沒有新版本，有的話自動開 PR
+# 它只開 PR，不會自己 merge：PR 一樣要過 ruleset 規定的 test / test-fastapi（含 pip-audit）
+# 注意：「安全更新」（一有漏洞公告就開 PR）是 repo Settings → Code security 的開關，不在這個檔案
+
+version: 2
+updates:
+  # Django 服務：根目錄的 requirements.txt
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:              # 小版本升級合成一個 PR，避免一週十幾個 PR
+        update-types: [minor, patch]
+
+  # FastAPI 服務：fastapi-demo/requirements.txt（兩個服務各自一份套件清單）
+  - package-ecosystem: pip
+    directory: "/fastapi-demo"
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # workflow 裡用的 actions（checkout、setup-python、google-github-actions/auth…）也是依賴
+  # auth 那個 action 拿得到 GCP 部署權限，更要跟上安全修正
+  - package-ecosystem: github-actions
+    directory: "/"                  # 會自動去找 .github/workflows/
+    schedule:
+      interval: weekly
